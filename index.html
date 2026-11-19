@@ -7,6 +7,7 @@
 <meta property="og:title" content="RIASEC 직업 카드 메이커" />
 <meta property="og:description" content="진로 표준 RIASEC 검사로 나만의 직업카드 1장 생성" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"}}</script>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <style>
@@ -71,6 +72,25 @@
   .star-on { color: #ff8c00; }
   .star-off { color: #d4ccb8; }
   .poster-card .code-meaning { font-size: 11px; font-weight: 700; opacity: 0.78; line-height: 1.3; }
+
+  /* ─── three.js 레이어 (WebGL2·로드 성공 시에만 켜짐, 실패하면 아래 규칙은 쓰이지 않음) ─── */
+  .hex-hero { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .6s cubic-bezier(.2,.9,.3,1), opacity .6s ease; }
+  .hex-hero.reserve { grid-template-rows: 1fr; }
+  .hex-hero.on { grid-template-rows: 1fr; opacity: 1; }
+  .hex-hero > div { min-height: 0; overflow: hidden; }
+  .hex-canvas-host { position: relative; height: clamp(230px, 64vw, 340px); }
+  .hex-canvas-host canvas, .radar-3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
+  .hex-info { min-height: 3.25rem; padding: 0 .25rem 1.25rem; text-align: center; font-size: .875rem; line-height: 1.55; color: #d6d3d1; }
+  .hex-info b { font-weight: 800; }
+  .tile3d { cursor: pointer; min-height: 44px; transition: box-shadow .25s ease, background-color .25s ease, transform .25s ease; }
+  .tile3d[aria-pressed="true"] { background-color: rgba(255,255,255,0.12); box-shadow: inset 0 0 0 2px var(--c); }
+  .tile3d:focus-visible { outline: 2px solid #ffb454; outline-offset: 2px; }
+  @media (hover: hover) { .tile3d:hover { transform: translateY(-2px); } }
+  .radar-wrap { position: relative; width: 100%; max-width: 280px; }
+  .radar-3d { position: absolute; inset: 0; visibility: hidden; }
+  .radar-wrap.on .radar-3d { visibility: visible; }
+  .radar-wrap.on #radar { visibility: hidden; }
+  @media (prefers-reduced-motion: reduce) { .hex-hero { transition: none; } }
 </style>
 </head>
 <body>
@@ -85,13 +105,29 @@
 
   <!-- ═══ INTRO ═══ -->
   <section id="intro-screen" class="glass rounded-3xl p-8 md:p-10">
+    <div id="hex-hero" class="hex-hero" aria-hidden="true">
+      <div>
+        <div id="hex-host" class="hex-canvas-host"></div>
+        <p id="hex-info" class="hex-info" aria-live="polite"></p>
+      </div>
+    </div>
+    <script>
+      // 첫 페인트 전: WebGL2가 있으면 히어로 자리를 최종 높이로 미리 잡는다 (실패하면 모듈이 접는다)
+      (function () {
+        try {
+          var c = document.createElement("canvas");
+          var gl = c.getContext("webgl2", { antialias: Math.min(window.devicePixelRatio || 1, innerWidth < 500 ? 1.5 : 2) < 2, alpha: true });
+          if (gl) { window.riasecGL = { canvas: c, gl: gl }; document.getElementById("hex-hero").classList.add("reserve"); }
+        } catch (e) {}
+      })();
+    </script>
     <div class="grid grid-cols-2 md:grid-cols-3 gap-3 mb-6">
-      <div class="text-center p-3 rounded-2xl bg-white/5"><div class="text-3xl">🔧</div><div class="text-xs mt-1 font-bold text-orange-300">R 실재형</div></div>
-      <div class="text-center p-3 rounded-2xl bg-white/5"><div class="text-3xl">🔬</div><div class="text-xs mt-1 font-bold text-cyan-300">I 탐구형</div></div>
-      <div class="text-center p-3 rounded-2xl bg-white/5"><div class="text-3xl">🎨</div><div class="text-xs mt-1 font-bold text-pink-300">A 예술형</div></div>
-      <div class="text-center p-3 rounded-2xl bg-white/5"><div class="text-3xl">🤝</div><div class="text-xs mt-1 font-bold text-emerald-300">S 사회형</div></div>
-      <div class="text-center p-3 rounded-2xl bg-white/5"><div class="text-3xl">📈</div><div class="text-xs mt-1 font-bold text-amber-300">E 진취형</div></div>
-      <div class="text-center p-3 rounded-2xl bg-white/5"><div class="text-3xl">📋</div><div class="text-xs mt-1 font-bold text-violet-300">C 관습형</div></div>
+      <div class="text-center p-3 rounded-2xl bg-white/5" data-type="R"><div class="text-3xl">🔧</div><div class="text-xs mt-1 font-bold text-orange-300">R 실재형</div></div>
+      <div class="text-center p-3 rounded-2xl bg-white/5" data-type="I"><div class="text-3xl">🔬</div><div class="text-xs mt-1 font-bold text-cyan-300">I 탐구형</div></div>
+      <div class="text-center p-3 rounded-2xl bg-white/5" data-type="A"><div class="text-3xl">🎨</div><div class="text-xs mt-1 font-bold text-pink-300">A 예술형</div></div>
+      <div class="text-center p-3 rounded-2xl bg-white/5" data-type="S"><div class="text-3xl">🤝</div><div class="text-xs mt-1 font-bold text-emerald-300">S 사회형</div></div>
+      <div class="text-center p-3 rounded-2xl bg-white/5" data-type="E"><div class="text-3xl">📈</div><div class="text-xs mt-1 font-bold text-amber-300">E 진취형</div></div>
+      <div class="text-center p-3 rounded-2xl bg-white/5" data-type="C"><div class="text-3xl">📋</div><div class="text-xs mt-1 font-bold text-violet-300">C 관습형</div></div>
     </div>
     <h2 class="text-2xl font-bold mb-3">진로 표준 RIASEC 직업 카드</h2>
     <p class="text-stone-300 text-sm md:text-base leading-relaxed mb-6">
@@ -145,7 +181,9 @@
       <div class="glass rounded-3xl p-6 lg:col-span-2 flex flex-col items-center">
         <p class="text-xs font-bold text-amber-300 tracking-widest mb-1">⚡ LIVE 차트</p>
         <p class="text-stone-400 text-xs mb-3">답변할수록 차오릅니다</p>
-        <svg id="radar" viewBox="0 0 320 320" class="w-full max-w-[280px]">
+        <div id="radar-wrap" class="radar-wrap">
+        <div id="radar-3d" class="radar-3d"></div>
+        <svg id="radar" viewBox="0 0 320 320" class="w-full">
           <defs>
             <linearGradient id="radarGrad" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stop-color="#ffb454" stop-opacity="0.5"/>
@@ -158,6 +196,7 @@
           <g id="radar-dots"></g>
           <g id="radar-labels"></g>
         </svg>
+        </div>
         <div id="radar-totals" class="mt-3 grid grid-cols-3 gap-1.5 w-full text-[10px]"></div>
       </div>
     </div>
@@ -310,6 +349,8 @@ let cardData = null; // { illustration, hallOfFame, traits }
 const showSection = (id) => {
   ["intro-screen","test-screen","result-screen","card-screen"].forEach(s => $(s).classList.add("hidden"));
   $(id).classList.remove("hidden");
+  window.riasecScreen = id;
+  window.dispatchEvent(new CustomEvent("riasec:screen", { detail: id }));
 };
 
 const renderQuestion = () => {
@@ -383,12 +424,16 @@ const liveScores = () => {
 const updateRadar = () => {
   const sc = liveScores();
   // 각 유형 최대 15점 (3문항 × 5점)
-  const pts = RADAR_AXES.map((k, i) => radarPoint(i, Math.min(1, sc[k] / 15)).join(",")).join(" ");
+  const ratios = RADAR_AXES.map(k => Math.min(1, sc[k] / 15));
+  const pts = ratios.map((r, i) => radarPoint(i, r).join(",")).join(" ");
+  // three.js 레이더가 같은 비율을 쓰도록 공개
+  window.riasecRatios = ratios;
+  window.dispatchEvent(new CustomEvent("riasec:radar", { detail: ratios }));
   $("radar-poly").setAttribute("points", pts);
 
   // dots at vertices
   const dots = RADAR_AXES.map((k, i) => {
-    const [x, y] = radarPoint(i, Math.min(1, sc[k] / 15));
+    const [x, y] = radarPoint(i, ratios[i]);
     return `<circle cx="${x}" cy="${y}" r="4" fill="${TYPES[k].color}" stroke="#0a0613" stroke-width="2" />`;
   }).join("");
   $("radar-dots").innerHTML = dots;
@@ -625,6 +670,494 @@ $("dl-card").addEventListener("click", async () => {
 
 $("back-pick").addEventListener("click", () => showSection("result-screen"));
 $("reset-all").addEventListener("click", () => location.reload());
+</script>
+<script type="module">
+// ─── three.js 레이어: 육각기둥 히어로(인트로) + 3D 레이더(검사 화면) ───
+// 점진적 향상: WebGL2 없음 · import 실패 · 10초 초과 → 아무것도 바꾸지 않고 종료(기존 화면 그대로).
+// TYPES, RADAR_AXES, $ 는 위의 일반 스크립트가 정의한 전역을 그대로 쓴다.
+const IMPORT_TIMEOUT = 10000;
+const dprNow = () => Math.min(window.devicePixelRatio || 1, innerWidth < 500 ? 1.5 : 2);
+const reducedMQ = matchMedia("(prefers-reduced-motion: reduce)");
+let reduced = reducedMQ.matches;
+
+const whenIdle = (fn) => {
+  const go = () => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 1500 }) : setTimeout(fn, 200));
+  document.readyState === "complete" ? go() : addEventListener("load", go, { once: true });
+};
+
+const heroEl = $("hex-hero");
+const giveUp = () => {
+  heroEl.classList.remove("reserve", "on");
+  setTimeout(() => heroEl.remove(), 700);
+};
+
+const boot = async () => {
+  if (!window.riasecGL) return;
+  const { canvas, gl } = window.riasecGL;
+  const pr0 = dprNow();
+
+  let THREE;
+  let timer;
+  try {
+    THREE = await Promise.race([
+      import("three"),
+      new Promise((_, rej) => { timer = setTimeout(rej, IMPORT_TIMEOUT); })
+    ]);
+  } catch (e) { giveUp(); return; } finally { clearTimeout(timer); }
+
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: pr0 < 2 });
+  } catch (e) { giveUp(); return; }
+  renderer.setClearColor(0x000000, 0);
+  canvas.style.touchAction = "pan-y";
+
+  // ── 공통 도우미 ──
+  const AXES = RADAR_AXES;
+  const TAU = Math.PI * 2;
+  const wrap = (a) => ((((a + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
+  const hex2rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const rgba = (h, a) => `rgba(${hex2rgb(h).join(",")},${a})`;
+  const lighten = (h, m) => `rgb(${hex2rgb(h).map((v) => Math.round(v + (255 - v) * m)).join(",")})`;
+  const EMOJI_FONT = "'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji'";
+  const TEXT_FONT = "Pretendard,'Apple SD Gothic Neo','Noto Sans KR',sans-serif";
+
+  const disposeTree = (root) => {
+    root.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      const mats = o.material ? [].concat(o.material) : [];
+      mats.forEach((m) => { if (m.map) m.map.dispose(); if (m.emissiveMap) m.emissiveMap.dispose(); m.dispose(); });
+    });
+  };
+
+  try {
+    await Promise.race([
+      document.fonts.load("900 64px Pretendard", "RIASEC실재형탐구예술사회진취관습"),
+      new Promise((r) => setTimeout(r, 2000))
+    ]);
+  } catch (e) { /* 글꼴이 늦으면 대체 글꼴로 그린다 */ }
+
+  const canvasTexture = (w, h, draw) => {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    draw(c.getContext("2d"), w, h);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+
+  // ── 장면 1: 육각기둥 히어로 ──
+  const buildPrism = () => {
+    const host = $("hex-host");
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 40);
+    camera.position.set(0, 1.8, 5.0);
+    camera.lookAt(0, -0.05, 0);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2140, 1.2));
+    const key = new THREE.DirectionalLight(0xffffff, 1.5);
+    key.position.set(2.5, 4, 5);
+    scene.add(key);
+
+    const group = new THREE.Group();
+    scene.add(group);
+
+    const H = 1.5, T = 0.1, APO = Math.sqrt(3) / 2, W = 0.94;
+    const edgeMat = new THREE.MeshStandardMaterial({ color: 0x1b1230, roughness: 0.4, metalness: 0.3 });
+    const slabGeo = new THREE.BoxGeometry(W, H, T);
+    const faces = AXES.map((k, i) => {
+      const t = TYPES[k];
+      const tex = canvasTexture(400, 640, (g, w, h) => {
+        g.fillStyle = "#140d2b"; g.fillRect(0, 0, w, h);
+        const gr = g.createLinearGradient(0, 0, 0, h);
+        gr.addColorStop(0, rgba(t.color, 0.42)); gr.addColorStop(1, rgba(t.color, 0.08));
+        g.fillStyle = gr; g.fillRect(0, 0, w, h);
+        g.strokeStyle = rgba(t.color, 0.75); g.lineWidth = 5;
+        g.beginPath(); g.roundRect(16, 16, w - 32, h - 32, 26); g.stroke();
+        g.textAlign = "center"; g.textBaseline = "middle";
+        g.font = `120px ${EMOJI_FONT}`; g.fillText(t.emoji, w / 2, 160);
+        g.shadowColor = t.color; g.shadowBlur = 36;
+        g.fillStyle = lighten(t.color, 0.3);
+        g.font = `900 250px ${TEXT_FONT}`; g.fillText(k, w / 2, 385);
+        g.shadowBlur = 0;
+        g.fillStyle = "#f5f1e8"; g.font = `800 64px ${TEXT_FONT}`; g.fillText(t.name, w / 2, 540);
+      });
+      const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.4, roughness: 0.5, metalness: 0.1 });
+      const mesh = new THREE.Mesh(slabGeo, [edgeMat, edgeMat, edgeMat, edgeMat, mat, edgeMat]);
+      const phi = i * Math.PI / 3;
+      mesh.rotation.y = phi;
+      mesh.userData.type = k;
+      group.add(mesh);
+      return { type: k, mesh, mat, phi, sel: 0, em: 0.4 };
+    });
+
+    const capGeo = new THREE.CylinderGeometry(1.02, 1.02, 0.07, 6);
+    const capMat = new THREE.MeshStandardMaterial({ color: 0x2b2050, roughness: 0.35, metalness: 0.4 });
+    const rimMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.4 });
+    const capEdges = new THREE.EdgesGeometry(capGeo);
+    [H / 2 + 0.035, -H / 2 - 0.035].forEach((y) => {
+      const cap = new THREE.Mesh(capGeo, capMat);
+      cap.position.y = y; cap.rotation.y = Math.PI / 6;
+      const rim = new THREE.LineSegments(capEdges, rimMat);
+      rim.position.copy(cap.position); rim.rotation.y = Math.PI / 6;
+      group.add(cap, rim);
+    });
+
+    const glowTex = canvasTexture(256, 256, (g, w, h) => {
+      const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      r.addColorStop(0, "rgba(255,255,255,0.9)"); r.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = r; g.fillRect(0, 0, w, h);
+    });
+    const glowMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xa78bfa, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), glowMat);
+    glow.rotation.x = -Math.PI / 2; glow.position.y = -H / 2 - 0.1;
+    scene.add(glow);
+
+    const ray = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    let rot = 0, vel = 0, snap = null, idle = 0, dragging = false, selected = null;
+
+    const apply = () => {
+      faces.forEach((f) => {
+        const r = APO + f.sel * 0.14;
+        f.mesh.position.set(Math.sin(f.phi) * r, 0, Math.cos(f.phi) * r);
+        f.mat.emissiveIntensity = f.em;
+      });
+      group.rotation.y = rot;
+    };
+    apply();
+
+    return {
+      scene, camera, host,
+      frame(dt) {
+        let busy = false;
+        const k = 1 - Math.exp(-dt * 9);
+        faces.forEach((f) => {
+          const selGoal = f.type === selected ? 1 : 0;
+          const emGoal = selected === null ? 0.4 : selGoal ? 1 : 0.16;
+          if (reduced) { f.sel = selGoal; f.em = emGoal; return; }
+          f.sel += (selGoal - f.sel) * k; f.em += (emGoal - f.em) * k;
+          if (Math.abs(selGoal - f.sel) < 0.004 && Math.abs(emGoal - f.em) < 0.004) { f.sel = selGoal; f.em = emGoal; } else busy = true;
+        });
+        if (!dragging) {
+          if (snap !== null) {
+            const d = wrap(snap - rot);
+            if (reduced || Math.abs(d) < 0.002) { rot = snap; snap = null; } else { rot += d * k; busy = true; }
+          } else if (!reduced && Math.abs(vel) > 0.02) {
+            rot += vel * dt; vel *= Math.exp(-dt * 2.5); busy = true;
+          } else if (!reduced && selected === null) {
+            vel = 0; idle += dt;
+            if (idle > 1.5) rot += dt * 0.35;
+            busy = true;
+          }
+        }
+        apply();
+        return busy;
+      },
+      dragStart() { dragging = true; vel = 0; snap = null; },
+      drag(dRad) { rot += dRad; },
+      dragEnd(v) { dragging = false; idle = 0; vel = reduced ? 0 : v; },
+      tap(x, y, w, h) {
+        ndc.set((x / w) * 2 - 1, -(y / h) * 2 + 1);
+        ray.setFromCamera(ndc, camera);
+        const hit = ray.intersectObjects(faces.map((f) => f.mesh), false)[0];
+        return hit ? hit.object.userData.type : null;
+      },
+      setSelected(k) {
+        selected = k; idle = 0; vel = 0;
+        const f = faces.find((x) => x.type === k);
+        snap = f ? -f.phi : null;
+        glowMat.color.set(f ? TYPES[k].color : 0xa78bfa);
+      },
+      setSize(w, h) { camera.aspect = w / h; camera.updateProjectionMatrix(); },
+      dispose() { disposeTree(scene); }
+    };
+  };
+
+  // ── 장면 2: 3D 레이더 (SVG 레이더와 같은 비율을 쓴다) ──
+  const buildRadar = () => {
+    const host = $("radar-3d");
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 40);
+    camera.position.set(0, 3.5, 4.3);
+    camera.lookAt(0, 0.12, 0);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2140, 1.3));
+    const key = new THREE.DirectionalLight(0xffffff, 1.3);
+    key.position.set(2, 5, 3);
+    scene.add(key);
+
+    const group = new THREE.Group();
+    scene.add(group);
+
+    const HMAX = 0.85;
+    // SVG의 radarPoint와 같은 배치: 위쪽(R)에서 시계방향 60도씩, SVG의 y가 월드의 z
+    const ang = (i) => -Math.PI / 2 + i * Math.PI / 3;
+    const hexAt = (i, r) => [Math.cos(ang(i)) * r, 0, Math.sin(ang(i)) * r];
+
+    // 바닥판 + 5겹 격자 + 축선
+    const floorGeo = new THREE.BufferGeometry();
+    floorGeo.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, ...AXES.flatMap((_, i) => hexAt(i, 1))], 3));
+    floorGeo.setIndex(AXES.flatMap((_, i) => [0, i + 1, ((i + 1) % 6) + 1]));
+    group.add(new THREE.Mesh(floorGeo, new THREE.MeshBasicMaterial({ color: 0x2a1f55, transparent: true, opacity: 0.4, side: THREE.DoubleSide })));
+    const gridMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.16 });
+    for (let ring = 1; ring <= 5; ring++) {
+      const g = new THREE.BufferGeometry().setFromPoints(AXES.map((_, i) => new THREE.Vector3(...hexAt(i, ring / 5))));
+      group.add(new THREE.LineLoop(g, gridMat));
+    }
+    const axisPts = AXES.flatMap((_, i) => [new THREE.Vector3(), new THREE.Vector3(...hexAt(i, 1))]);
+    group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(axisPts), gridMat));
+
+    // 점수 면: 중심에서 여섯 꼭짓점으로 솟아오르는 면
+    const surfGeo = new THREE.BufferGeometry();
+    const pos = new Float32Array(7 * 3);
+    surfGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    const col = [new THREE.Color(0x6b5fa0), ...AXES.map((k) => new THREE.Color(TYPES[k].color))];
+    surfGeo.setAttribute("color", new THREE.Float32BufferAttribute(col.flatMap((c) => [c.r, c.g, c.b]), 3));
+    surfGeo.setIndex(AXES.flatMap((_, i) => [0, i + 1, ((i + 1) % 6) + 1]));
+    const surf = new THREE.Mesh(surfGeo, new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.82, side: THREE.DoubleSide, flatShading: true, roughness: 0.55, metalness: 0.05 }));
+    surf.frustumCulled = false;
+    group.add(surf);
+
+    const rimGeo = new THREE.BufferGeometry();
+    const rimPos = new Float32Array(6 * 3);
+    rimGeo.setAttribute("position", new THREE.BufferAttribute(rimPos, 3));
+    const rim = new THREE.LineLoop(rimGeo, new THREE.LineBasicMaterial({ color: 0xff5f8f }));
+    rim.frustumCulled = false;
+    group.add(rim);
+
+    // 꼭짓점 기둥 + 점
+    const pillarGeo = new THREE.CylinderGeometry(0.02, 0.02, 1, 8);
+    const dotGeo = new THREE.SphereGeometry(0.06, 16, 12);
+    const marks = AXES.map((k) => {
+      const c = TYPES[k].color;
+      const pillar = new THREE.Mesh(pillarGeo, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.7 }));
+      const dot = new THREE.Mesh(dotGeo, new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.6 }));
+      group.add(pillar, dot);
+      return { pillar, dot };
+    });
+
+    // 축 이름 (스프라이트, DPR 2~3에서도 또렷하도록 큰 캔버스)
+    AXES.forEach((k, i) => {
+      const t = TYPES[k];
+      const tex = canvasTexture(256, 128, (g, w, h) => {
+        g.textAlign = "center"; g.textBaseline = "middle";
+        g.font = `64px ${EMOJI_FONT}`; g.fillText(t.emoji, 82, 68);
+        g.fillStyle = t.color; g.font = `900 78px ${TEXT_FONT}`; g.fillText(k, 178, 68);
+      });
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+      const [x, , z] = hexAt(i, 1.12);
+      sp.position.set(x, 0.04, z); sp.scale.set(0.44, 0.22, 1); sp.renderOrder = 10;
+      group.add(sp);
+    });
+
+    const cur = new Array(6).fill(0);
+    let tgt = new Array(6).fill(0);
+    let userRot = 0, t = 0;
+
+    const apply = () => {
+      cur.forEach((r, i) => {
+        const [x, , z] = hexAt(i, r);
+        const h = r * HMAX;
+        pos.set([x, h, z], (i + 1) * 3);
+        rimPos.set([x, h, z], i * 3);
+        marks[i].dot.position.set(x, h, z);
+        marks[i].pillar.position.set(x, h / 2, z);
+        marks[i].pillar.scale.y = Math.max(h, 0.001);
+      });
+      surfGeo.attributes.position.needsUpdate = true;
+      surfGeo.computeVertexNormals();
+      rimGeo.attributes.position.needsUpdate = true;
+      group.rotation.y = userRot + (reduced ? 0 : Math.sin(t * 0.5) * 0.4);
+    };
+
+    return {
+      scene, camera, host,
+      frame(dt) {
+        t += dt;
+        const k = 1 - Math.exp(-dt * 8);
+        let busy = !reduced;
+        cur.forEach((v, i) => {
+          if (reduced || Math.abs(tgt[i] - v) < 0.002) cur[i] = tgt[i];
+          else { cur[i] += (tgt[i] - v) * k; busy = true; }
+        });
+        apply();
+        return busy;
+      },
+      setRatios(r) { tgt = r.slice(); },
+      dragStart() {},
+      drag(dRad) { userRot += dRad; },
+      dragEnd() {},
+      tap() { return null; },
+      setSize(w, h) { camera.aspect = w / h; camera.updateProjectionMatrix(); },
+      dispose() { disposeTree(scene); }
+    };
+  };
+
+  // ── 렌더 루프 / 엔진 ──
+  const prism = buildPrism();
+  const radar = buildRadar();
+  const scenes = [prism, radar];
+  const hero = heroEl, info = $("hex-info"), radarWrap = $("radar-wrap");
+  let active = null, visible = false, raf = 0, last = 0, dead = false;
+
+  const tick = (now) => {
+    raf = 0;
+    if (!active || !visible || document.hidden || dead) return;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const busy = active.frame(dt);
+    renderer.render(active.scene, active.camera);
+    if (busy) raf = requestAnimationFrame(tick);
+  };
+  const wake = () => {
+    if (raf || !active || !visible || document.hidden || dead) return;
+    last = performance.now();
+    raf = requestAnimationFrame(tick);
+  };
+  const stop = () => { cancelAnimationFrame(raf); raf = 0; };
+
+  const fit = () => {
+    if (!active) return false;
+    const w = active.host.clientWidth, h = active.host.clientHeight;
+    if (!w || !h) return false;
+    renderer.setPixelRatio(dprNow());
+    renderer.setSize(w, h, false);
+    active.setSize(w, h);
+    return true;
+  };
+
+  const rendered = () => {
+    active.frame(0);
+    renderer.render(active.scene, active.camera);
+    return renderer.info.render.calls > 0 && !gl.isContextLost() && gl.getError() === gl.NO_ERROR;
+  };
+
+  const fail = () => {
+    dead = true; stop(); active = null;
+    giveUp();
+    radarWrap.classList.remove("on");
+    canvas.remove();
+    scenes.forEach((s) => s.dispose());
+    renderer.dispose();
+  };
+
+  const activate = (s) => {
+    if (dead) return;
+    if (active === s) { if (fit()) wake(); return; }
+    active = s;
+    s.host.appendChild(canvas);
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", s === prism ? "RIASEC 육각기둥. 아래 유형 카드로도 고를 수 있어요" : "6각형 3D 레이더 차트");
+    if (!fit()) return;
+    if (!rendered()) { fail(); return; }
+    if (s === prism) revealHero(); else radarWrap.classList.add("on");
+    wake();
+  };
+  const deactivate = () => { stop(); active = null; canvas.remove(); };
+
+  const route = (id) => {
+    if (id === "intro-screen") activate(prism);
+    else if (id === "test-screen") activate(radar);
+    else deactivate();
+  };
+
+  const ro = new ResizeObserver((entries) => {
+    if (active && entries.some((e) => e.target === active.host) && fit()) wake();
+  });
+  scenes.forEach((s) => ro.observe(s.host));
+
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((e) => {
+      if (!active || e.target !== active.host) return;
+      visible = e.isIntersecting;
+      visible ? wake() : stop();
+    });
+  });
+  scenes.forEach((s) => io.observe(s.host));
+
+  document.addEventListener("visibilitychange", () => (document.hidden ? stop() : wake()));
+  reducedMQ.addEventListener("change", (e) => { reduced = e.matches; wake(); });
+  canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); fail(); });
+
+  // ── 포인터: 가로 드래그만 회전, 세로 제스처는 페이지 스크롤에 맡긴다 ──
+  let p = null;
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+    p = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, t0: performance.now(), tm: 0, v: 0, drag: false, touch: e.pointerType !== "mouse" };
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!p || e.pointerId !== p.id || !active) return;
+    const dx = e.clientX - p.x0, dy = e.clientY - p.y0;
+    if (!p.drag) {
+      if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        p.drag = true; canvas.setPointerCapture(e.pointerId); active.dragStart();
+      } else if (p.touch && Math.abs(dy) > 10) { p = null; return; }
+      else return;
+    }
+    const now = performance.now();
+    const dRad = ((e.clientX - p.x) / active.host.clientWidth) * Math.PI * 1.4;
+    p.v = 0.7 * p.v + 0.3 * (dRad / Math.max((now - (p.tm || now - 16)) / 1000, 0.008));
+    p.tm = now; p.x = e.clientX;
+    active.drag(dRad); wake();
+  });
+  const endPointer = (e, cancelled) => {
+    if (!p || e.pointerId !== p.id || !active) return;
+    const q = p; p = null;
+    if (q.drag) {
+      active.dragEnd(performance.now() - q.tm < 90 ? q.v : 0); wake();
+    } else if (!cancelled && Math.hypot(e.clientX - q.x0, e.clientY - q.y0) < 8 && performance.now() - q.t0 < 600) {
+      const r = canvas.getBoundingClientRect();
+      const k = active.tap(e.clientX - r.left, e.clientY - r.top, r.width, r.height);
+      if (active === prism) toggle(k);
+    }
+  };
+  canvas.addEventListener("pointerup", (e) => endPointer(e, false));
+  canvas.addEventListener("pointercancel", (e) => endPointer(e, true));
+
+  // ── 유형 선택: 면 탭 · 타일 탭이 같은 상태를 쓴다 ──
+  const tiles = [...document.querySelectorAll("#intro-screen [data-type]")];
+  const IDLE_TEXT = "육각형을 돌려 보고, 유형을 눌러 보세요";
+  let selected = null;
+  const render = () => {
+    info.replaceChildren();
+    if (selected) {
+      const t = TYPES[selected];
+      const b = document.createElement("b");
+      b.style.color = t.color; b.textContent = `${selected} ${t.name}`;
+      info.append(b, ` · ${t.desc}`);
+    } else info.textContent = IDLE_TEXT;
+    tiles.forEach((el) => el.setAttribute("aria-pressed", String(el.dataset.type === selected)));
+  };
+  function toggle(k) {
+    if (dead) return;
+    selected = k && k !== selected ? k : null;
+    prism.setSelected(selected);
+    render(); wake();
+  }
+  const revealHero = () => {
+    if (hero.classList.contains("on")) return;
+    render();
+    tiles.forEach((el) => {
+      const k = el.dataset.type;
+      el.classList.add("tile3d");
+      el.style.setProperty("--c", TYPES[k].color);
+      el.setAttribute("role", "button");
+      el.tabIndex = 0;
+      el.addEventListener("click", () => toggle(k));
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(k); } });
+    });
+    hero.setAttribute("aria-hidden", "false");
+    requestAnimationFrame(() => hero.classList.add("on"));
+  };
+
+  // ── 일반 스크립트와의 연결 ──
+  window.addEventListener("riasec:screen", (e) => route(e.detail));
+  window.addEventListener("riasec:radar", (e) => { radar.setRatios(e.detail); wake(); });
+  if (window.riasecRatios) radar.setRatios(window.riasecRatios);
+  route(window.riasecScreen || "intro-screen");
+};
+
+whenIdle(boot);
 </script>
 </body>
 </html>
