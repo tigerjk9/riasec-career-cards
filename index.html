@@ -43,7 +43,18 @@
   .q-slider::-webkit-slider-thumb { -webkit-appearance: none; height: 22px; width: 22px; border-radius: 50%; background: linear-gradient(135deg, #ffb454, #ff5f8f); border: 2px solid #0a0613; cursor: pointer; }
   .q-slider::-moz-range-thumb { height: 22px; width: 22px; border-radius: 50%; background: linear-gradient(135deg, #ffb454, #ff5f8f); border: 2px solid #0a0613; cursor: pointer; }
   .field { width:100%; padding: 0.75rem 1rem; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); border-radius: 0.75rem; color: #f5f1e8; }
-  .field:focus { outline: none; border-color: #ffb454; }
+  .field:focus { outline: none; border-color: #ffb454; box-shadow: 0 0 0 3px rgba(255,180,84,0.25); }
+  /* 한국어는 어절 단위로 줄바꿈 (모바일에서 '메이/커'처럼 끊기지 않게). 포스터는 글자 단위 줄바꿈을 유지 */
+  body { word-break: keep-all; overflow-wrap: break-word; }
+  .poster-card { word-break: normal; }
+  button:focus-visible, a:focus-visible, .q-slider:focus-visible { outline: 3px solid #ffb454; outline-offset: 3px; }
+  /* 탭 한 번으로 답하는 5단계 버튼 */
+  .ans-btn { flex: 1 1 0; min-height: 52px; padding: 6px 4px; border-radius: 14px; font-size: .8rem; font-weight: 700; line-height: 1.25;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); color: #c5b8a3; transition: all .2s ease; }
+  .ans-btn .n { display:block; font-size: 1.05rem; font-weight: 900; color: #f5f1e8; }
+  .ans-btn:hover { background: rgba(255,255,255,0.1); color: #f5f1e8; }
+  .ans-btn[aria-pressed="true"] { background: linear-gradient(135deg, rgba(255,180,84,0.3), rgba(255,95,143,0.3)); border-color: #ffb454; color: #fff; transform: translateY(-1px); }
+  kbd { font-family: inherit; font-size: .7rem; padding: 1px 6px; border-radius: 6px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); }
 
   /* ─── Career Card (포스터 형식, 참고 이미지 기준) ─── */
   /* 모든 텍스트에 명시적 line-height/letter-spacing → html2canvas 캡처 안정성 ↑ */
@@ -162,12 +173,17 @@
           <div id="progress-bar" class="h-full bg-gradient-to-r from-amber-400 to-rose-400 transition-all duration-500" style="width: 5%;"></div>
         </div>
         <div class="min-h-[180px] flex flex-col justify-center">
-          <p class="text-xl md:text-2xl font-bold text-center leading-relaxed mb-8" id="q-text"></p>
+          <p class="text-xl md:text-2xl font-bold text-center leading-relaxed mb-8" id="q-text" aria-live="polite"></p>
           <div class="px-4">
-            <input type="range" min="1" max="5" value="3" class="q-slider w-full" id="q-slider" />
-            <div class="flex justify-between text-xs text-stone-400 mt-3 px-1">
-              <span>전혀 아니다</span><span>아니다</span><span>보통</span><span>그렇다</span><span>매우 그렇다</span>
+            <input type="range" min="1" max="5" value="3" class="q-slider w-full" id="q-slider" aria-label="이 문항에 대한 내 점수 (1~5)" />
+            <div id="ans-btns" class="flex gap-1.5 mt-4" role="group" aria-label="답 고르기">
+              <button type="button" class="ans-btn" data-v="1"><span class="n">1</span>전혀 아니다</button>
+              <button type="button" class="ans-btn" data-v="2"><span class="n">2</span>아니다</button>
+              <button type="button" class="ans-btn" data-v="3"><span class="n">3</span>보통</button>
+              <button type="button" class="ans-btn" data-v="4"><span class="n">4</span>그렇다</button>
+              <button type="button" class="ans-btn" data-v="5"><span class="n">5</span>매우 그렇다</button>
             </div>
+            <p class="hidden md:block text-center text-xs text-stone-500 mt-3">키보드: <kbd>1</kbd>~<kbd>5</kbd> 답하기 · <kbd>Enter</kbd> 다음 · <kbd>Backspace</kbd> 이전</p>
             <p class="text-center mt-4 text-2xl font-black text-amber-300"><span id="q-value">3</span>점</p>
           </div>
         </div>
@@ -219,19 +235,25 @@
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
-          <label class="block text-sm font-semibold text-stone-300 mb-2">👤 이름 *</label>
+          <label for="i-name" class="block text-sm font-semibold text-stone-300 mb-2">👤 이름 *</label>
           <input type="text" id="i-name" class="field" placeholder="예: 김미래" maxlength="15" />
         </div>
         <div>
-          <label class="block text-sm font-semibold text-stone-300 mb-2">🏫 학교명</label>
+          <label for="i-school" class="block text-sm font-semibold text-stone-300 mb-2">🏫 학교명</label>
           <input type="text" id="i-school" class="field" placeholder="예: 호서남초등학교" maxlength="20" />
         </div>
       </div>
 
       <div class="mt-4">
-        <label class="block text-sm font-semibold text-stone-300 mb-2">🪪 Gemini API Key</label>
-        <input type="password" id="i-key" class="field" placeholder="AI- 로 시작하는 키" autocomplete="off" />
-        <p class="mt-1 text-xs text-stone-500">없으면 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-amber-300 hover:underline">여기서 발급</a></p>
+        <label for="i-key" class="block text-sm font-semibold text-stone-300 mb-2">🪪 Gemini API Key</label>
+        <input type="password" id="i-key" class="field" placeholder="AIza 로 시작하는 키" autocomplete="off" />
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
+          <label for="i-remember" class="inline-flex items-start gap-2 cursor-pointer select-none">
+            <input type="checkbox" id="i-remember" class="accent-amber-400 w-4 h-4 mt-0.5 shrink-0" />
+            <span>이 탭을 닫기 전까지 키 기억하기<span class="block text-stone-600">부스에서 여러 학생이 이어서 할 때</span></span>
+          </label>
+          <span>없으면 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-amber-300 hover:underline">여기서 발급</a></span>
+        </div>
       </div>
 
       <div class="text-center mt-6">
@@ -239,7 +261,7 @@
         <button id="retry-test" class="block mx-auto mt-4 text-sm text-stone-400 hover:text-white">↺ 검사 다시 하기</button>
       </div>
 
-      <div id="error-msg" class="hidden mt-4 glass rounded-2xl p-4 text-center text-rose-300 border-rose-500/30 bg-rose-500/10"></div>
+      <div id="error-msg" role="alert" class="hidden mt-4 glass rounded-2xl p-4 text-center text-rose-300 border-rose-500/30 bg-rose-500/10"></div>
     </div>
   </section>
 
@@ -362,6 +384,7 @@ const renderQuestion = () => {
   $("q-text").textContent = q.text;
   $("q-slider").value = answers[currentQ];
   $("q-value").textContent = answers[currentQ];
+  syncAnsBtns();
   $("prev-q").disabled = currentQ === 0;
   $("next-q").textContent = currentQ === QUESTIONS.length - 1 ? "결과 보기 →" : "다음 →";
 };
@@ -443,7 +466,34 @@ const updateRadar = () => {
 };
 
 $("start-test").addEventListener("click", () => { showSection("test-screen"); initRadar(); renderQuestion(); updateRadar(); });
-$("q-slider").addEventListener("input", (e) => { answers[currentQ] = parseInt(e.target.value, 10); $("q-value").textContent = e.target.value; updateRadar(); });
+function syncAnsBtns() {
+  document.querySelectorAll(".ans-btn").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.v === answers[currentQ])));
+}
+const setAnswer = (v) => {
+  answers[currentQ] = v;
+  $("q-slider").value = v;
+  $("q-value").textContent = v;
+  syncAnsBtns();
+  updateRadar();
+};
+$("q-slider").addEventListener("input", (e) => setAnswer(parseInt(e.target.value, 10)));
+document.querySelectorAll(".ans-btn").forEach(b => b.addEventListener("click", () => setAnswer(+b.dataset.v)));
+// 키보드로 빠르게: 1~5 답하기, Enter 다음, Backspace 이전
+// (글자 입력칸에서는 가로채지 않음. 슬라이더 위에서는 방향키만 슬라이더가 쓰고 나머지는 여기서 처리)
+document.addEventListener("keydown", (e) => {
+  if ($("test-screen").classList.contains("hidden") || e.altKey || e.ctrlKey || e.metaKey) return;
+  const t = e.target;
+  if (t && (t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && t.type !== "range"))) return;
+  if (/^[1-5]$/.test(e.key)) { e.preventDefault(); setAnswer(+e.key); return; }
+  if (e.key === "Enter") {
+    if (e.repeat) { e.preventDefault(); return; }            // 길게 눌러 여러 문항이 넘어가지 않게
+    const isAns = t && t.classList && t.classList.contains("ans-btn");
+    if (!isAns && t && (t.tagName === "BUTTON" || t.tagName === "A")) return; // 다른 버튼·링크는 원래대로
+    e.preventDefault();
+    if (isAns) setAnswer(+t.dataset.v);                      // 답 버튼에서 Enter = 그 답을 고르고 다음으로
+    $("next-q").click();
+  } else if (e.key === "Backspace" && !e.repeat) { e.preventDefault(); $("prev-q").click(); }
+});
 $("prev-q").addEventListener("click", () => { if (currentQ > 0) { currentQ--; renderQuestion(); updateRadar(); } });
 $("next-q").addEventListener("click", () => {
   if (currentQ < QUESTIONS.length - 1) { currentQ++; renderQuestion(); updateRadar(); }
@@ -605,12 +655,26 @@ const renderCard = (data) => {
   `;
 };
 
+// API 키: 사용자가 고른 경우에만 이 탭(sessionStorage)에 보관. 서버·외부로는 보내지 않음
+const KEY_SLOT = "riasec.gemini-key";
+try {
+  const saved = sessionStorage.getItem(KEY_SLOT);
+  if (saved) { $("i-key").value = saved; $("i-remember").checked = true; }
+} catch (_) {}
+$("i-remember").addEventListener("change", (e) => {
+  try { if (!e.target.checked) sessionStorage.removeItem(KEY_SLOT); } catch (_) {}
+});
+["i-name", "i-school", "i-key"].forEach(id => $(id).addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("gen-card").click(); }
+}));
+
 $("gen-card").addEventListener("click", async () => {
   const name = $("i-name").value.trim();
   const school = $("i-school").value.trim() || "AI Hands-On Booth";
   const key = $("i-key").value.trim();
-  if (!name) return showError("이름을 입력해주세요");
-  if (!key) return showError("API 키를 입력해주세요");
+  if (!name) { $("i-name").focus(); return showError("이름을 입력해주세요"); }
+  if (!key) { $("i-key").focus(); return showError("API 키를 입력해주세요"); }
+  try { if ($("i-remember").checked) sessionStorage.setItem(KEY_SLOT, key); } catch (_) {}
   clearError();
 
   $("gen-card").disabled = true;
